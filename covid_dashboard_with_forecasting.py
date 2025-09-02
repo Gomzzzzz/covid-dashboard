@@ -62,28 +62,71 @@ st.header("📅 Forecasting COVID-19 Cases")
 forecast_period = st.slider("Select Forecasting Period (Days)", 7, 90, 30)
 
 # Prepare data for forecasting
-forecast_data = country_data[['date', 'new_cases']].dropna()
-forecast_data = forecast_data.rename(columns={"date": "ds", "new_cases": "y"})  # Prophet requires 'ds' and 'y'
+forecast_data = country_data[
+    ['date', 'new_cases', 'people_vaccinated', 'icu_patients']
+].dropna()
+forecast_data = forecast_data.rename(
+    columns={
+        'date': 'ds',
+        'new_cases': 'y',
+        'people_vaccinated': 'people_vaccinated',
+        'icu_patients': 'icu_patients',
+    }
+)  # Prophet requires 'ds' and 'y'
 
 # Fit the Prophet model
 model = Prophet(daily_seasonality=True)
+model.add_regressor('people_vaccinated')
+model.add_regressor('icu_patients')
 model.fit(forecast_data)
 
 # Make future predictions
 future = model.make_future_dataframe(periods=forecast_period)
+future = future.merge(
+    forecast_data[['ds', 'people_vaccinated', 'icu_patients']],
+    on='ds',
+    how='left',
+)
+future[['people_vaccinated', 'icu_patients']] = future[
+    ['people_vaccinated', 'icu_patients']
+].fillna(method='ffill')
 forecast = model.predict(future)
 
 # Plot the forecast and add a download button for forecast data
 fig, ax = plt.subplots(figsize=(10, 6))
 model.plot(forecast, ax=ax)
+ax2 = ax.twinx()
+ax2.plot(
+    forecast['ds'],
+    forecast['people_vaccinated'],
+    color='orange',
+    label='People Vaccinated',
+)
+ax2.plot(
+    forecast['ds'],
+    forecast['icu_patients'],
+    color='green',
+    label='ICU Patients',
+)
+ax2.set_ylabel('Vaccinations / ICU Patients')
+ax2.legend(loc='upper left')
 plt.title(f"COVID-19 Cases Forecast for {selected_country}")
 plt.xlabel("Date")
 plt.ylabel("Predicted New Cases")
 st.pyplot(fig)
 
 # Option to download forecast data as CSV
-csv_forecast = forecast[['ds', 'yhat', 'yhat_lower', 'yhat_upper']].rename(
-    columns={'ds': 'Date', 'yhat': 'Predicted Cases', 'yhat_lower': 'Lower Bound', 'yhat_upper': 'Upper Bound'}
+csv_forecast = forecast[
+    ['ds', 'yhat', 'yhat_lower', 'yhat_upper', 'people_vaccinated', 'icu_patients']
+].rename(
+    columns={
+        'ds': 'Date',
+        'yhat': 'Predicted Cases',
+        'yhat_lower': 'Lower Bound',
+        'yhat_upper': 'Upper Bound',
+        'people_vaccinated': 'People Vaccinated',
+        'icu_patients': 'ICU Patients',
+    }
 )
 st.download_button(
     label="Download Forecast Data as CSV",
